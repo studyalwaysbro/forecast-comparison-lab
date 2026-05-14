@@ -1,120 +1,155 @@
 # forecast-compare
 
-Statistical comparison of forecasting models, with the inference machinery
-that most "we beat the baseline" claims quietly skip.
+Academic forecast-comparison tools for paired loss series. The v0.2.0 API is
+centered on `compare_models()`, which runs pairwise tests, bootstrap intervals,
+and family-level procedures from one dictionary of per-observation losses.
 
-This package implements the small set of tests you actually need to compare
-two forecasts on the same target series:
+Runtime dependencies are only `numpy` and `scipy`.
+
+## What It Does
 
 | Tool | Purpose |
 | --- | --- |
-| `dm_test` | Diebold-Mariano test for equal predictive accuracy, with the Harvey-Leybourne-Newbold (1997) small-sample correction |
-| `newey_west_var` | Newey-West HAC long-run variance for serially correlated loss differentials |
-| `paired_bootstrap_ci` | IID paired bootstrap CI on the mean loss difference |
-| `cluster_bootstrap_ci` | Block / cluster bootstrap that resamples whole groups (days, panel units) to preserve within-group dependence |
-| `bh_fdr` | Benjamini-Hochberg FDR correction for families of comparisons |
-| `loss` | Common per-observation loss functions (squared, absolute, quantile, log loss, 0/1) |
+| `compare_models` | One-call pairwise comparison workflow with IID, cluster, or stationary-bootstrap dependence handling |
+| `dm_test` | Diebold-Mariano equal predictive accuracy test with Harvey-Leybourne-Newbold small-sample correction |
+| `gw_test` | Giacomini-White conditional predictive ability test |
+| `stability_diagnostic` | Andrews-style sup-F and CUSUM diagnostic for changes in the loss differential |
+| `stationary_bootstrap_ci` | Politis-Romano stationary block-bootstrap CI and centered p-value |
+| `model_confidence_set` | Hansen-Lunde-Nason Model Confidence Set |
+| `bh_fdr` | Benjamini-Hochberg FDR correction |
+| `loss` | Squared, absolute, quantile, log, and 0/1 losses with strict shape and finite-value validation |
 
-## Why this exists
+## What This Package Does That No Other One Does
 
-Comparing two forecasting models is an exercise in *inference*, not in
-sorting accuracy numbers. Two failure modes are everywhere:
+`stability_diagnostic()` treats forecast comparison as a time-indexed problem:
+it estimates whether the mean loss differential changed, where the largest
+break occurs, and whether CUSUM evidence agrees. This is meant for research
+workflows where the question is not only whether two models differ on average,
+but when that difference appears or disappears.
 
-1. **Serial correlation in the loss differential** breaks naive paired
-   t-tests. The Diebold-Mariano test with HAC variance fixes this; the HLN
-   small-sample correction matters for typical out-of-sample windows.
-2. **Multiplicity.** If you compare K models on the same metric (or one
-   model on K metrics), some "p < 0.05" results will be noise. BH-FDR is
-   the practical default.
+The diagnostic reports:
 
-This package keeps the surface small, the docstrings citation-heavy, and
-the tests check both the statistical claims (e.g. AR(1) variance inflation)
-and the textbook BH-1995 example.
+- an Andrews-style trimmed `sup_f_stat` and `break_index`
+- a stationary-bootstrap p-value for the no-break null
+- a CUSUM statistic and bootstrap p-value
+- pre/post-break regime means for `loss_a - loss_b`
 
 ## Install
 
 ```bash
 pip install forecast-compare
-# with the example notebooks
 pip install "forecast-compare[examples]"
 ```
 
-Requires Python 3.10+. Runtime deps are `numpy` and `scipy` only.
+Requires Python 3.10+.
 
-## Quick start
+## Headline Example: AirPassengers
 
-```python
-import numpy as np
-from forecast_compare import dm_test, paired_bootstrap_ci, bh_fdr
-from forecast_compare.loss import squared_error
-
-rng = np.random.default_rng(0)
-y = rng.standard_normal(500)
-pred_a = y + rng.standard_normal(500) * 1.2  # noisier
-pred_b = y + rng.standard_normal(500) * 0.4  # tighter
-
-la = squared_error(y, pred_a)
-lb = squared_error(y, pred_b)
-
-dm = dm_test(la, lb, h=1)
-print(dm)
-# DMResult(statistic=..., pvalue=..., n=500, h=1, alternative='two-sided')
-
-ci = paired_bootstrap_ci(la, lb, n_bootstrap=10_000, seed=0)
-print(ci)
-# BootstrapResult(mean_diff=..., CI95=[..., ...], p=..., B=10000)
-```
-
-If you compare model B against several baselines on the same target, feed
-the resulting p-values to `bh_fdr` to control the false-discovery rate
-across the family.
-
-## Worked example
-
-`examples/sklearn_diabetes_compare.py` compares three regressors
-(`LinearRegression`, `RandomForestRegressor`, `GradientBoostingRegressor`)
-on the scikit-learn diabetes dataset using a leave-one-out style holdout,
-runs pairwise DM tests on per-observation squared error, applies BH-FDR,
-and reports bootstrap CIs.
+`examples/m4_or_air_passengers.py` ships a small AirPassengers CSV and runs
+rolling one-step forecasts from three simple time-series models.
 
 ```bash
-pip install "forecast-compare[examples]"
-python examples/sklearn_diabetes_compare.py
+python examples/m4_or_air_passengers.py
 ```
 
-The dataset and models are deliberately mundane — the point is to show the
-inference pipeline end-to-end on data anyone can reproduce.
+Core usage:
 
-## What's *not* in here (yet)
+```python
+from forecast_compare import compare_models, stability_diagnostic
+from forecast_compare.loss import squared_error
 
-The roadmap below is the rest of the standard forecast-comparison toolkit.
-PRs welcome.
+losses = {
+    "seasonal_naive": squared_error(actual, seasonal_naive_forecast),
+    "drift": squared_error(actual, drift_forecast),
+    "exp_smooth": squared_error(actual, exp_smooth_forecast),
+}
 
-- **Hansen (2005) Superior Predictive Ability test (SPA).** Multi-model
-  test against a benchmark with bootstrap-based critical values.
-- **Model Confidence Set (Hansen, Lunde, Nason 2011).** A set of models
-  not significantly worse than the best, with FWER control.
-- **White (2000) Reality Check.** Predecessor to SPA.
-- **Stationary / circular block bootstrap (Politis & Romano 1994).**
-  Currently the cluster bootstrap handles the panel case; the time-series
-  block bootstrap is the right tool when there's no natural cluster label.
+report = compare_models(
+    losses,
+    dependence="stationary",
+    block_length="auto",
+    family_method="maxT_stepdown",
+    n_bootstrap=2_000,
+    seed=7,
+)
+print(report.summary())
+
+stability = stability_diagnostic(
+    losses["seasonal_naive"],
+    losses["exp_smooth"],
+    n_bootstrap=1_000,
+    seed=7,
+)
+print(stability.summary())
+```
+
+Example output:
+
+```text
+model_a         model_b     mean_diff  dm_p       boot_p  adjusted_p  significant
+--------------  ----------  ---------  ---------  ------  ----------  -----------
+seasonal_naive  drift       -11.1937   0.9611     0.9595  0.9715      False
+seasonal_naive  exp_smooth  -1250.4    0.001138   0.01    0.0095      True
+drift           exp_smooth  -1239.21   0.0007634  0.0005  0.008       True
+```
+
+The secondary IID example is `examples/cross_sectional_compare.py`, using the
+scikit-learn diabetes dataset with a 40% test split.
+
+## Family-Level Procedures
+
+`compare_models(..., family_method=...)` supports:
+
+- `"none"`: report raw pairwise p-values
+- `"bh_fdr"`: Benjamini-Hochberg adjusted p-values
+- `"maxT_stepdown"`: Westfall-Young maxT stepdown using a joint bootstrap null
+- `"mcs"`: Model Confidence Set returned in `report.mcs_set`
+
+Use `dependence="stationary"` for serially dependent time-series loss
+differentials, `dependence="cluster"` when resampling labeled groups, and
+`dependence="iid"` for cross-sectional paired observations.
+
+## Missing Values And Shapes
+
+Loss functions require matching shapes and finite values; they do not use NumPy
+broadcasting. Statistical routines default to `missing="raise"`. `dm_test`,
+`paired_bootstrap_ci`, and `cluster_bootstrap_ci` also support
+`missing="drop"` for paired deletion.
+
+## Roadmap
+
+v0.3.0 candidates:
+
+- plotting helpers for comparison reports and stability diagnostics
+- Bayesian forecast-comparison summaries
+- Hansen SPA / related benchmark procedures
 
 ## Citations
 
-If you use this in academic work please cite the underlying methods:
+If you use this package in academic work, cite the underlying methods:
 
+- Andrews, D. W. K. (1993). Tests for parameter instability and structural
+  change with unknown change point. *Econometrica*, 61(4), 821-856.
+- Benjamini, Y., & Hochberg, Y. (1995). Controlling the false discovery rate:
+  a practical and powerful approach to multiple testing. *JRSS-B*, 57(1),
+  289-300.
 - Diebold, F. X., & Mariano, R. S. (1995). Comparing predictive accuracy.
   *Journal of Business & Economic Statistics*, 13(3), 253-263.
+- Giacomini, R., & White, H. (2006). Tests of conditional predictive ability.
+  *Econometrica*, 74(6), 1545-1578.
+- Hansen, P. R., Lunde, A., & Nason, J. M. (2011). The model confidence set.
+  *Econometrica*, 79(2), 453-497.
 - Harvey, D., Leybourne, S., & Newbold, P. (1997). Testing the equality of
   prediction mean squared errors. *International Journal of Forecasting*,
   13(2), 281-291.
 - Newey, W. K., & West, K. D. (1987). A simple, positive semi-definite,
   heteroskedasticity and autocorrelation consistent covariance matrix.
   *Econometrica*, 55(3), 703-708.
-- Benjamini, Y., & Hochberg, Y. (1995). Controlling the false discovery
-  rate: a practical and powerful approach to multiple testing. *JRSS-B*,
-  57(1), 289-300.
+- Politis, D. N., & Romano, J. P. (1994). The stationary bootstrap.
+  *Journal of the American Statistical Association*, 89(428), 1303-1313.
+- Politis, D. N., & White, H. (2004). Automatic block-length selection for the
+  dependent bootstrap. *Econometric Reviews*, 23(1), 53-70.
 
 ## License
 
-MIT.
+MIT. Copyright 2026 forecast-compare contributors.

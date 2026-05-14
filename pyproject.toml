@@ -4,15 +4,15 @@ build-backend = "hatchling.build"
 
 [project]
 name = "forecast-compare"
-version = "0.1.0"
-description = "Statistical comparison of forecasting models: Diebold-Mariano, block bootstrap, Newey-West HAC, and multiple-testing correction."
+version = "0.2.0"
+description = "Academic forecast-comparison tools: orchestrated pairwise tests, block bootstrap, family procedures, and stability diagnostics."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 authors = [{ name = "forecast-compare contributors" }]
 keywords = ["forecasting", "statistics", "diebold-mariano", "bootstrap", "time-series", "model-comparison"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",

@@ -34,7 +34,7 @@ from forecast_compare.multiple_testing import bh_fdr
 from forecast_compare.hac import newey_west_var
 from forecast_compare import loss
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "dm_test",
