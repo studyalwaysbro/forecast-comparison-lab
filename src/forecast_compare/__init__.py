@@ -6,6 +6,7 @@ Public API:
     - cluster_bootstrap_ci:  Cluster (block) bootstrap CI preserving within-block dependence
     - stationary_bootstrap_ci: Stationary block bootstrap for dependent loss differentials
     - compare_models:         One-call pairwise and family-level comparison
+    - gw_test:                Giacomini-White conditional predictive ability test
     - bh_fdr:                Benjamini-Hochberg FDR correction
     - newey_west_var:        Newey-West HAC variance estimator
     - loss:                  Common forecast loss functions
@@ -24,6 +25,7 @@ from forecast_compare.dm import dm_test
 from forecast_compare.bootstrap import paired_bootstrap_ci, cluster_bootstrap_ci
 from forecast_compare.block_bootstrap import stationary_bootstrap_ci, select_block_length
 from forecast_compare.comparison import compare_models, ComparisonReport
+from forecast_compare.gw import gw_test, GWResult
 from forecast_compare.multiple_testing import bh_fdr
 from forecast_compare.hac import newey_west_var
 from forecast_compare import loss
@@ -38,6 +40,8 @@ __all__ = [
     "select_block_length",
     "compare_models",
     "ComparisonReport",
+    "gw_test",
+    "GWResult",
     "bh_fdr",
     "newey_west_var",
     "loss",
