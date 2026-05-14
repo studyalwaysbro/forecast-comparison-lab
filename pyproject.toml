@@ -42,8 +42,10 @@ dev = [
 ]
 
 [project.urls]
-Documentation = "https://github.com/yeeterson/forecast-comparison-lab"
-Source = "https://github.com/yeeterson/forecast-comparison-lab"
+Documentation = "https://github.com/studyalwaysbro/forecast-comparison-lab"
+Source = "https://github.com/studyalwaysbro/forecast-comparison-lab"
+Issues = "https://github.com/studyalwaysbro/forecast-comparison-lab/issues"
+Changelog = "https://github.com/studyalwaysbro/forecast-comparison-lab/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/forecast_compare"]

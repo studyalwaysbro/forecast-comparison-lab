@@ -6,7 +6,7 @@ correlation (which it almost always does for h-step-ahead forecasts).
 from __future__ import annotations
 
 import numpy as np
-from numpy.typing import ArrayLike, NDArray
+from numpy.typing import ArrayLike
 
 from forecast_compare.validation import as_float_array
 

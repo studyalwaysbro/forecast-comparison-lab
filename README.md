@@ -1,5 +1,9 @@
 # forecast-compare
 
+[![test](https://github.com/studyalwaysbro/forecast-comparison-lab/actions/workflows/test.yml/badge.svg)](https://github.com/studyalwaysbro/forecast-comparison-lab/actions/workflows/test.yml)
+[![python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue)](https://pypi.org/project/forecast-compare/)
+[![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 Academic forecast-comparison tools for paired loss series. The v0.2.0 API is
 centered on `compare_models()`, which runs pairwise tests, bootstrap intervals,
 and family-level procedures from one dictionary of per-observation losses.
@@ -115,6 +119,24 @@ Loss functions require matching shapes and finite values; they do not use NumPy
 broadcasting. Statistical routines default to `missing="raise"`. `dm_test`,
 `paired_bootstrap_ci`, and `cluster_bootstrap_ci` also support
 `missing="drop"` for paired deletion.
+
+## Benchmarks
+
+Reproducible Monte-Carlo size and power studies live in `benchmarks/`. They
+verify that `dm_test`, `stability_diagnostic`, and `model_confidence_set`
+behave the way the underlying papers predict. Committed result tables:
+
+- [DM size and power](benchmarks/results/dm_size_power.md)
+- [FSD size, power, and break localization](benchmarks/results/fsd_size_power.md)
+- [MCS coverage](benchmarks/results/mcs_coverage.md)
+
+Reproduce locally with:
+
+```bash
+python benchmarks/dm_size_power.py
+python benchmarks/fsd_size_power.py
+python benchmarks/mcs_coverage.py
+```
 
 ## Roadmap
 
