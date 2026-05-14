@@ -8,6 +8,8 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from forecast_compare.validation import as_float_array
+
 
 def newey_west_var(x: ArrayLike, bandwidth: int | None = None) -> float:
     """Newey-West (1987) long-run variance of a mean-zero (or centered) series.
@@ -27,10 +29,12 @@ def newey_west_var(x: ArrayLike, bandwidth: int | None = None) -> float:
     -------
     float : long-run variance estimate (>= 0).
     """
-    arr = np.asarray(x, dtype=float).ravel()
+    arr = as_float_array(x, "x").ravel()
     n = arr.size
     if n < 2:
         return 0.0
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("x contains NaN or infinite values")
 
     d = arr - arr.mean()
 

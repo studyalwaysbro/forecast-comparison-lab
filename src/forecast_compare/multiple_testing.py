@@ -56,7 +56,7 @@ def bh_fdr(
         items = [(f"p{i}", float(p)) for i, p in enumerate(p_values)]  # type: ignore[arg-type]
 
     for name, p in items:
-        if not (0.0 <= p <= 1.0):
+        if not np.isfinite(p) or not (0.0 <= p <= 1.0):
             raise ValueError(f"p-value out of range for {name}: {p}")
 
     m = len(items)
@@ -76,7 +76,7 @@ def bh_fdr(
             raw_p=float(p),
             adjusted_p=float(adj),
             bh_threshold=float(thr),
-            significant=adj < alpha,
+            significant=adj <= alpha,
         )
         for (name, p), adj, thr in zip(sorted_items, raw_adj, bh_thresholds)
     ]

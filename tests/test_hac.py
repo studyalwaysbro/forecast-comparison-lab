@@ -32,3 +32,10 @@ def test_short_series_returns_zero():
 def test_negative_bandwidth_rejected():
     with pytest.raises(ValueError):
         newey_west_var([1.0, 2.0, 3.0], bandwidth=-1)
+
+
+def test_nan_and_inf_rejected():
+    with pytest.raises(ValueError, match="NaN"):
+        newey_west_var([1.0, np.nan, 2.0])
+    with pytest.raises(ValueError, match="infinite"):
+        newey_west_var([1.0, np.inf, 2.0])

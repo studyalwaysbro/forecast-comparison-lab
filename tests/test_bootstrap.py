@@ -28,6 +28,23 @@ def test_paired_rejects_shape_mismatch():
         paired_bootstrap_ci(np.zeros(5), np.zeros(6))
 
 
+def test_paired_validates_n_bootstrap_and_missing_policy():
+    with pytest.raises(ValueError, match="positive integer"):
+        paired_bootstrap_ci([1.0, 2.0], [0.0, 0.0], n_bootstrap=0)
+
+    with pytest.raises(ValueError, match="NaN"):
+        paired_bootstrap_ci([1.0, np.nan, 2.0], [0.0, 0.0, 0.0])
+
+    res = paired_bootstrap_ci(
+        [1.0, np.nan, 2.0],
+        [0.0, 0.0, 0.0],
+        n_bootstrap=50,
+        missing="drop",
+        seed=0,
+    )
+    assert res.mean_diff == pytest.approx(1.5)
+
+
 def test_cluster_preserves_within_cluster_dependence():
     # Construct strong within-day correlation in the LOSS DIFFERENTIAL: each
     # day's differential shares a common shock, so iid bootstrap will
@@ -55,6 +72,22 @@ def test_cluster_preserves_within_cluster_dependence():
 def test_cluster_requires_matching_label_length():
     with pytest.raises(ValueError):
         cluster_bootstrap_ci([1.0, 2.0], [1.0, 2.0], cluster=[1])
+
+
+def test_cluster_weighting_options_differ_with_unequal_sizes():
+    a = np.array([1.0, 1.0, 10.0])
+    b = np.zeros(3)
+    cluster = ["small", "small", "large"]
+
+    obs = cluster_bootstrap_ci(
+        a, b, cluster=cluster, n_bootstrap=100, seed=0, cluster_weighting="observation"
+    )
+    clus = cluster_bootstrap_ci(
+        a, b, cluster=cluster, n_bootstrap=100, seed=0, cluster_weighting="cluster"
+    )
+
+    assert obs.mean_diff == pytest.approx(4.0)
+    assert clus.mean_diff == pytest.approx(5.5)
 
 
 def test_seed_reproducible():

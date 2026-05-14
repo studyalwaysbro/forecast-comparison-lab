@@ -1,4 +1,5 @@
 import pytest
+import numpy as np
 
 from forecast_compare.multiple_testing import bh_fdr
 
@@ -30,8 +31,8 @@ def test_classic_bh_example():
         ("p5", 0.0201),
         ("p6", 0.0278),
         ("p7", 0.0298),
-        ("p8", 0.3440),
-        ("p9", 0.4590),
+        ("p8", 0.0344),
+        ("p9", 0.0459),
         ("p10", 0.3240),
         ("p11", 0.4262),
         ("p12", 0.5719),
@@ -41,7 +42,27 @@ def test_classic_bh_example():
     ]
     res = bh_fdr(pvals, alpha=0.05)
     by_name = {r.name: r for r in res}
-    # Top 4 are clearly < 0.05/m * rank
+    expected_adjusted = {
+        "p1": 0.0015,
+        "p2": 0.0030,
+        "p3": 0.0095,
+        "p4": 0.035625,
+        "p5": 0.0603,
+        "p6": 0.06385714285714285,
+        "p7": 0.06385714285714285,
+        "p8": 0.0645,
+        "p9": 0.0765,
+        "p10": 0.486,
+        "p11": 0.5811818181818181,
+        "p12": 0.714875,
+        "p13": 0.7532307692307693,
+        "p14": 0.8132142857142857,
+        "p15": 1.0,
+    }
+    for name, expected in expected_adjusted.items():
+        assert by_name[name].adjusted_p == pytest.approx(expected)
+
+    # Top 4 are below their BH step-up cutoff at alpha=0.05.
     for name in ["p1", "p2", "p3", "p4"]:
         assert by_name[name].significant, f"{name} should be significant"
     for name in ["p8", "p9", "p10", "p15"]:
@@ -65,6 +86,8 @@ def test_input_order_preserved():
 def test_invalid_pvalue_rejected():
     with pytest.raises(ValueError):
         bh_fdr([("a", 1.5)])
+    with pytest.raises(ValueError):
+        bh_fdr([("a", np.nan)])
 
 
 def test_invalid_alpha_rejected():

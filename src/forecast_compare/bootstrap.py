@@ -13,10 +13,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Hashable, Sequence
+from typing import Hashable, Literal, Sequence
 
 import numpy as np
 from numpy.typing import ArrayLike
+
+from forecast_compare.validation import as_float_array, paired_float_arrays, validate_missing_policy
 
 
 @dataclass(frozen=True)
@@ -43,12 +45,17 @@ def _percentile_ci(boot: np.ndarray, ci_level: float) -> tuple[float, float]:
     return lo, hi
 
 
-def _two_sided_pvalue(boot: np.ndarray, observed: float) -> float:
-    if observed >= 0.0:
-        p = float(np.mean(boot <= 0.0)) * 2.0
-    else:
-        p = float(np.mean(boot >= 0.0)) * 2.0
-    return min(p, 1.0)
+def _validate_bootstrap_args(n_bootstrap: int, ci_level: float) -> None:
+    if int(n_bootstrap) != n_bootstrap or n_bootstrap <= 0:
+        raise ValueError("n_bootstrap must be a positive integer")
+    if not 0.0 < ci_level < 1.0:
+        raise ValueError("ci_level must be in (0, 1)")
+
+
+def _centered_two_sided_pvalue(boot: np.ndarray, observed: float) -> float:
+    centered = boot - observed
+    p = float(np.mean(np.abs(centered) >= abs(observed)))
+    return min(max(p, 0.0), 1.0)
 
 
 def paired_bootstrap_ci(
@@ -57,6 +64,7 @@ def paired_bootstrap_ci(
     n_bootstrap: int = 10_000,
     ci_level: float = 0.95,
     seed: int | None = 42,
+    missing: Literal["raise", "drop"] = "raise",
 ) -> BootstrapResult:
     """IID paired bootstrap CI for mean(loss_a - loss_b).
 
@@ -64,14 +72,10 @@ def paired_bootstrap_ci(
     paired loss differential is approximately iid; for serially correlated
     or clustered data prefer `cluster_bootstrap_ci`.
     """
-    a = np.asarray(loss_a, dtype=float).ravel()
-    b = np.asarray(loss_b, dtype=float).ravel()
-    if a.shape != b.shape:
-        raise ValueError("loss arrays must have the same shape")
+    _validate_bootstrap_args(n_bootstrap, ci_level)
+    a, b = paired_float_arrays(loss_a, loss_b, missing=missing)
     if a.size == 0:
         raise ValueError("empty inputs")
-    if not 0.0 < ci_level < 1.0:
-        raise ValueError("ci_level must be in (0, 1)")
 
     d = a - b
     obs = float(d.mean())
@@ -84,7 +88,7 @@ def paired_bootstrap_ci(
     boot = d[idx].mean(axis=1)
 
     lo, hi = _percentile_ci(boot, ci_level)
-    p = _two_sided_pvalue(boot, obs)
+    p = _centered_two_sided_pvalue(boot, obs)
 
     return BootstrapResult(obs, lo, hi, p, n_bootstrap, ci_level)
 
@@ -96,6 +100,8 @@ def cluster_bootstrap_ci(
     n_bootstrap: int = 10_000,
     ci_level: float = 0.95,
     seed: int | None = 42,
+    missing: Literal["raise", "drop"] = "raise",
+    cluster_weighting: Literal["observation", "cluster"] = "observation",
 ) -> BootstrapResult:
     """Cluster (block) bootstrap CI for mean(loss_a - loss_b).
 
@@ -107,21 +113,39 @@ def cluster_bootstrap_ci(
     ----------
     cluster : sequence of cluster labels, same length as loss arrays.
         Anything hashable: integers, strings, datetimes.
+    missing : 'raise' (default) rejects NaN/infinite values; 'drop' removes
+        paired observations with non-finite loss values and their cluster
+        labels before resampling.
+    cluster_weighting : 'observation' (default) estimates the observation-
+        weighted mean loss difference, matching the full-sample mean even
+        when clusters have unequal sizes. 'cluster' estimates the equally
+        weighted mean of cluster means.
     """
-    a = np.asarray(loss_a, dtype=float).ravel()
-    b = np.asarray(loss_b, dtype=float).ravel()
+    _validate_bootstrap_args(n_bootstrap, ci_level)
+    validate_missing_policy(missing)
+    if cluster_weighting not in {"observation", "cluster"}:
+        raise ValueError("cluster_weighting must be 'observation' or 'cluster'")
+
+    a = as_float_array(loss_a, "loss_a").ravel()
+    b = as_float_array(loss_b, "loss_b").ravel()
     if a.shape != b.shape:
         raise ValueError("loss arrays must have the same shape")
     if len(cluster) != a.size:
         raise ValueError("cluster length must match loss arrays")
+    labels_for_obs = np.asarray(list(cluster), dtype=object)
+    finite = np.isfinite(a) & np.isfinite(b)
+    if not np.all(finite):
+        if missing == "raise":
+            raise ValueError("inputs contain NaN or infinite values")
+        a = a[finite]
+        b = b[finite]
+        labels_for_obs = labels_for_obs[finite]
     if a.size == 0:
         raise ValueError("empty inputs")
-    if not 0.0 < ci_level < 1.0:
-        raise ValueError("ci_level must be in (0, 1)")
 
     d = a - b
     by_cluster: dict[Hashable, list[float]] = defaultdict(list)
-    for diff, lbl in zip(d, cluster):
+    for diff, lbl in zip(d, labels_for_obs):
         by_cluster[lbl].append(float(diff))
 
     labels = list(by_cluster.keys())
@@ -131,21 +155,27 @@ def cluster_bootstrap_ci(
         return BootstrapResult(obs, obs, obs, 1.0, n_bootstrap, ci_level)
 
     arrs = [np.asarray(by_cluster[lbl], dtype=float) for lbl in labels]
+    means = np.asarray([float(arr.mean()) for arr in arrs], dtype=float)
+    if cluster_weighting == "cluster":
+        obs = float(means.mean())
 
     rng = np.random.default_rng(seed)
     boot = np.empty(n_bootstrap, dtype=float)
     n_clusters = len(labels)
     for i in range(n_bootstrap):
         pick = rng.integers(0, n_clusters, size=n_clusters)
-        total = 0.0
-        count = 0
-        for j in pick:
-            arr = arrs[j]
-            total += float(arr.sum())
-            count += arr.size
-        boot[i] = total / count if count else 0.0
+        if cluster_weighting == "cluster":
+            boot[i] = float(means[pick].mean())
+        else:
+            total = 0.0
+            count = 0
+            for j in pick:
+                arr = arrs[j]
+                total += float(arr.sum())
+                count += arr.size
+            boot[i] = total / count if count else 0.0
 
     lo, hi = _percentile_ci(boot, ci_level)
-    p = _two_sided_pvalue(boot, obs)
+    p = _centered_two_sided_pvalue(boot, obs)
 
     return BootstrapResult(obs, lo, hi, p, n_bootstrap, ci_level)

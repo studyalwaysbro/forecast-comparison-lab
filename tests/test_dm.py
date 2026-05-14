@@ -55,7 +55,7 @@ def test_rejects_unequal_lengths():
 
 def test_rejects_too_few_observations():
     with pytest.raises(ValueError):
-        dm_test(np.zeros(5), np.zeros(5))
+        dm_test(np.zeros(4), np.zeros(4))
 
 
 def test_horizon_validates():
@@ -63,10 +63,34 @@ def test_horizon_validates():
         dm_test(np.ones(20), np.ones(20) * 2, h=0)
 
 
-def test_zero_long_run_variance_returns_pvalue_one():
-    # constant loss differential -> long-run variance = 0
+def test_zero_long_run_variance_with_nonzero_mean_rejects():
+    # constant nonzero loss differential -> no sampling uncertainty under H0
     la = np.full(50, 2.0)
     lb = np.full(50, 1.0)
     res = dm_test(la, lb)
     assert res.long_run_var == 0.0
+    assert res.statistic == np.inf
+    assert res.pvalue == 0.0
+
+
+def test_zero_long_run_variance_with_zero_mean_has_pvalue_one():
+    res = dm_test(np.ones(50), np.ones(50))
+    assert res.long_run_var == 0.0
+    assert res.statistic == 0.0
     assert res.pvalue == 1.0
+
+
+def test_horizon_must_be_smaller_than_n():
+    with pytest.raises(ValueError, match="h must be smaller"):
+        dm_test(np.arange(10.0), np.zeros(10), h=10)
+
+
+def test_missing_raise_and_drop_policy():
+    a = np.arange(12.0)
+    b = np.zeros(12)
+    a[3] = np.nan
+    with pytest.raises(ValueError, match="NaN"):
+        dm_test(a, b)
+
+    res = dm_test(a, b, missing="drop")
+    assert res.n == 11

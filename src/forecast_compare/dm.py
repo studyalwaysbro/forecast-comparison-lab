@@ -12,12 +12,14 @@ Standard reference for the small-sample fix:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
 from scipy import stats as scipy_stats
 
 from forecast_compare.hac import newey_west_var
+from forecast_compare.validation import paired_float_arrays
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,7 @@ def dm_test(
     bandwidth: int | None = None,
     alternative: str = "two-sided",
     small_sample_correction: bool = True,
+    missing: Literal["raise", "drop"] = "raise",
 ) -> DMResult:
     """Diebold-Mariano test on a paired loss series.
 
@@ -67,19 +70,20 @@ def dm_test(
         (B better).
     small_sample_correction : apply the Harvey-Leybourne-Newbold (1997) small
         sample correction and use a t(n-1) reference distribution. Recommended.
+    missing : 'raise' (default) rejects NaN/infinite values; 'drop' removes
+        paired observations with non-finite values before testing.
 
     Returns
     -------
     DMResult
     """
-    a = np.asarray(loss_a, dtype=float).ravel()
-    b = np.asarray(loss_b, dtype=float).ravel()
-    if a.shape != b.shape:
-        raise ValueError(f"loss arrays must be same shape, got {a.shape} vs {b.shape}")
-    if a.size < 8:
-        raise ValueError("need at least 8 paired observations for a meaningful DM test")
+    a, b = paired_float_arrays(loss_a, loss_b, missing=missing)
+    if a.size < 5:
+        raise ValueError("need at least 5 paired observations for a meaningful DM test")
     if h < 1:
         raise ValueError("h must be >= 1")
+    if h >= a.size:
+        raise ValueError("h must be smaller than the number of paired observations")
     if alternative not in {"two-sided", "less", "greater"}:
         raise ValueError("alternative must be 'two-sided', 'less', or 'greater'")
 
@@ -89,12 +93,25 @@ def dm_test(
 
     if bandwidth is None:
         bandwidth = max(0, h - 1)
+    if bandwidth < 0:
+        raise ValueError("bandwidth must be >= 0")
 
     s = newey_west_var(d, bandwidth=bandwidth)
     if s <= 0.0:
+        if np.isclose(d_bar, 0.0):
+            stat = 0.0
+            pvalue = 1.0
+        else:
+            stat = float(np.inf if d_bar > 0.0 else -np.inf)
+            if alternative == "two-sided":
+                pvalue = 0.0
+            elif alternative == "greater":
+                pvalue = 0.0 if stat > 0.0 else 1.0
+            else:
+                pvalue = 0.0 if stat < 0.0 else 1.0
         return DMResult(
-            statistic=0.0,
-            pvalue=1.0,
+            statistic=stat,
+            pvalue=pvalue,
             n=n,
             horizon=h,
             bandwidth=bandwidth,
